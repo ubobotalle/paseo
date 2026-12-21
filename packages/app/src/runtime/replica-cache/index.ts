@@ -1388,6 +1388,14 @@ export class ReplicaCache {
     this.schedulePersist();
   }
 
+  clearHostData(serverId: string): void {
+    this.invalidateHostReads(serverId);
+    this.removeStoredHost(serverId);
+    this.dropPendingHostChanges(serverId);
+    this.invalidatedHosts.delete(serverId);
+    void this.queueOperation(() => this.rowStore.deleteHost(serverId));
+  }
+
   setHosts(serverIds: Iterable<string>): void {
     const next = new Set(serverIds);
     const removed = [...this.activeServerIds].filter((serverId) => !next.has(serverId));
@@ -1396,10 +1404,7 @@ export class ReplicaCache {
     this.activeServerIds.clear();
     for (const serverId of next) this.activeServerIds.add(serverId);
     for (const serverId of removed) {
-      this.removeStoredHost(serverId);
-      this.dropPendingHostChanges(serverId);
-      this.invalidatedHosts.delete(serverId);
-      this.queueOperation(() => this.rowStore.deleteHost(serverId));
+      this.clearHostData(serverId);
     }
   }
 

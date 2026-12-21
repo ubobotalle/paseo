@@ -3282,12 +3282,24 @@ export class HostRuntimeStore {
       return;
     }
     const sessionStore = useSessionStore.getState();
+    const serverInfo = snapshot.client.getLastServerInfoMessage();
+    const enteringRestrictedEpoch =
+      snapshot.connectionStatus === "online" &&
+      serverInfo?.features?.restrictedProjectAccess === true &&
+      this.lastOnlineEpochByServer.get(serverId) !== snapshot.connectionEpoch;
+    const timelineOwner = enteringRestrictedEpoch
+      ? sessionStore.sessions[serverId]?.viewedTimelineSync
+      : undefined;
+    if (enteringRestrictedEpoch) {
+      this.clearHostReplica(serverId);
+      this.replicaCache.clearHostData(serverId);
+    }
     sessionStore.initializeSession(serverId, snapshot.client, snapshot.clientGeneration);
     sessionStore.updateSessionClient(serverId, snapshot.client, snapshot.clientGeneration);
+    if (timelineOwner) sessionStore.setViewedTimelineSync(serverId, timelineOwner);
     // A reconnect keeps the same client, so the daemon's handshake (a restart or upgrade can
     // change its version and features) only reaches the store here. The client clears it while
     // disconnected; keep the last known value until the next handshake.
-    const serverInfo = snapshot.client.getLastServerInfoMessage();
     if (serverInfo) {
       sessionStore.updateSessionServerInfo(serverId, toDaemonServerInfo(serverInfo));
     }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 export interface DownloadTokenEntry {
   token: string;
+  credentialId?: string;
   path: string;
   absolutePath: string;
   fileName: string;
@@ -36,6 +37,12 @@ export class DownloadTokenStore {
     };
     this.tokens.set(token, entry);
     return entry;
+  }
+
+  revokeCredential(credentialId: string): void {
+    for (const [token, entry] of this.tokens) {
+      if (entry.credentialId === credentialId) this.tokens.delete(token);
+    }
   }
 
   consumeToken(token: string): DownloadTokenEntry | null {

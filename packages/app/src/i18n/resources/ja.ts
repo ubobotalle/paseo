@@ -2233,6 +2233,11 @@ export const ja: TranslationResources = {
       addDevice: "デバイスを追加",
       inviteExpiresMinutes: "招待は {{count}} 分後に期限切れ",
       inviteExpiresHours: "招待は {{count}} 時間後に期限切れ",
+      projectAccess: "プロジェクトへのアクセス",
+      projectAccessAll: "アカウント権限に従ってすべてのプロジェクトを表示",
+      projectAccessSelected: "選択したプロジェクトのみ（読み取り専用）",
+      projectAccessHint:
+        "この端末で閲覧できるプロジェクトを選びます。何も選ばない場合は、すべてのプロジェクトへのアクセスがブロックされます。アクセスが制限された端末がある間、このホストのプッシュ通知は停止します。",
       inviteExpiresDays: "招待は {{count}} 日後に期限切れ",
       inviteeUnnamed: "招待したアカウント",
       loading: "アクセスを読み込み中...",

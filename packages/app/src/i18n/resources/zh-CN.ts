@@ -2205,6 +2205,11 @@ export const zhCN: TranslationResources = {
       inviteExpiresMinutes: "邀请将在 {{count}} 分钟后过期",
       inviteExpiresHours: "邀请将在 {{count}} 小时后过期",
       inviteExpiresDays: "邀请将在 {{count}} 天后过期",
+      projectAccess: "可访问项目",
+      projectAccessAll: "全部项目（按账号权限）",
+      projectAccessSelected: "所选项目（只读）",
+      projectAccessHint:
+        "请选择这台设备可以读取的项目。不选择任何项目时，这台设备无法访问项目。主机存在受限设备期间，移动推送会暂停。",
       inviteeUnnamed: "受邀账户",
       loading: "正在加载访问权限...",
       loadError: "无法加载访问权限",

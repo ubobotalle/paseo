@@ -2241,6 +2241,11 @@ export const en = {
       inviteExpiresMinutes: "Invite expires in {{count}}m",
       inviteExpiresHours: "Invite expires in {{count}}h",
       inviteExpiresDays: "Invite expires in {{count}}d",
+      projectAccess: "Project access",
+      projectAccessAll: "All projects · account permissions",
+      projectAccessSelected: "Selected projects · read only",
+      projectAccessHint:
+        "Select the projects this device can read. Leaving the selection empty blocks access to all projects. Mobile push notifications are paused on this host while any device has restricted project access.",
       inviteeUnnamed: "Invited account",
       loading: "Loading access...",
       loadError: "Could not load access",

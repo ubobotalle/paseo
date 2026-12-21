@@ -117,6 +117,7 @@ export type AccessSessionEvictTarget =
 
 export interface AccessCallerContext {
   accountId?: string;
+  credentialId?: string | null;
   permissions: readonly DaemonPermission[];
   provenDevice?: ProvenDeviceIdentity;
   /** Absent means a plain TCP client. The daemon always sets it for a live session. */
@@ -151,7 +152,8 @@ export type AccessChangeEvent =
       permissionsChanged: boolean;
     }
   | { kind: "account_revoked"; accountId: string }
-  | { kind: "credential_revoked"; credentialId: string };
+  | { kind: "credential_revoked"; credentialId: string }
+  | { kind: "credential_projects_changed"; credentialId: string };
 
 export interface AccessServiceOptions {
   database: DaemonDatabase;
@@ -894,6 +896,36 @@ export class AccessService {
     return { accountId, revoked };
   }
 
+  hasRestrictedDevices(): boolean {
+    return this.store.hasRestrictedDevices();
+  }
+
+  getDeviceProjectIds(credentialId: string | null | undefined): string[] | null {
+    return credentialId ? this.store.getDeviceProjectIds(credentialId) : null;
+  }
+
+  manageDeviceProjects(
+    caller: AccessCallerContext,
+    credentialId: string,
+    projectIds?: string[] | null,
+  ): { projectIds: string[] | null } {
+    this.requireManagePermission(caller);
+    const accountId = this.store.getCredentialAccountId(credentialId);
+    if (!accountId) throw new AccessError("invalid_input", "Unknown device");
+    this.requireOwnerToTouchOwner(caller, accountId);
+    if (projectIds === undefined) return { projectIds: this.getDeviceProjectIds(credentialId) };
+    if (projectIds !== null && this.policy.mode !== "protected") {
+      throw new AccessError("invalid_input", "Enable access control before restricting a device");
+    }
+
+    const selected = projectIds === null ? null : [...new Set(projectIds)].sort();
+    if (!this.store.setDeviceProjectIds(credentialId, selected)) {
+      throw new AccessError("invalid_input", "Device is no longer active");
+    }
+    this.emit({ kind: "credential_projects_changed", credentialId });
+    return { projectIds: selected };
+  }
+
   revokeCredential(
     caller: AccessCallerContext,
     credentialId: string,
@@ -1022,6 +1054,12 @@ export class AccessService {
   // Changes that would contradict a password, or undo the one-way relay latch.
   private requireAllowedChange(input: { mode?: AccessMode; relayRequiresAuth?: boolean }): void {
     const password = this.passwordStore?.getStatus();
+    if (input.mode === "open" && this.store.hasRestrictedDevices()) {
+      throw new AccessError(
+        "invalid_input",
+        "Remove device project restrictions before disabling access control",
+      );
+    }
     if (input.mode === "open" && password?.configured) {
       throw new AccessError(
         "invalid_input",

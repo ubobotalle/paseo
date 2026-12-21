@@ -2236,6 +2236,11 @@ export const ko: TranslationResources = {
       addDevice: "기기 추가",
       inviteExpiresMinutes: "초대가 {{count}}분 후 만료됩니다",
       inviteExpiresHours: "초대가 {{count}}시간 후 만료됩니다",
+      projectAccess: "프로젝트 접근",
+      projectAccessAll: "계정 권한에 따라 모든 프로젝트에 접근",
+      projectAccessSelected: "선택한 프로젝트만 읽기 전용",
+      projectAccessHint:
+        "이 기기에서 읽을 수 있는 프로젝트를 선택하세요. 아무것도 선택하지 않으면 모든 프로젝트에 접근할 수 없습니다. 접근이 제한된 기기가 있는 동안 이 호스트의 푸시 알림이 일시 중지됩니다.",
       inviteExpiresDays: "초대가 {{count}}일 후 만료됩니다",
       inviteeUnnamed: "초대한 계정",
       loading: "액세스 불러오는 중...",

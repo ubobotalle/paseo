@@ -56,6 +56,7 @@ export interface WorkspaceFilesSessionHost {
 export interface WorkspaceFilesSessionOptions {
   host: WorkspaceFilesSessionHost;
   downloadTokenStore: DownloadTokenStore;
+  getCredentialId?: () => string | null | undefined;
   paseoHome: string;
   daemonState: DaemonStateGuard;
   logger: pino.Logger;
@@ -73,6 +74,7 @@ export interface WorkspaceFilesSessionOptions {
 export class WorkspaceFilesSession {
   private readonly host: WorkspaceFilesSessionHost;
   private readonly downloadTokenStore: DownloadTokenStore;
+  private readonly getCredentialId: WorkspaceFilesSessionOptions["getCredentialId"];
   private readonly logger: pino.Logger;
   private readonly fileUploads: FileUploadStore;
   private readonly fileObserver: FileObserver;
@@ -81,6 +83,7 @@ export class WorkspaceFilesSession {
   constructor(options: WorkspaceFilesSessionOptions) {
     this.host = options.host;
     this.downloadTokenStore = options.downloadTokenStore;
+    this.getCredentialId = options.getCredentialId;
     this.logger = options.logger;
     this.fileUploads = new FileUploadStore({ paseoHome: options.paseoHome });
     this.fileObserver = options.fileObserver;
@@ -548,6 +551,7 @@ export class WorkspaceFilesSession {
       });
 
       const entry = this.downloadTokenStore.issueToken({
+        credentialId: this.getCredentialId?.() ?? undefined,
         path: info.path,
         absolutePath: info.absolutePath,
         fileName: info.fileName,

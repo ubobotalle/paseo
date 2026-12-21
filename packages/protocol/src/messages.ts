@@ -83,7 +83,11 @@ import {
   AccessAccountsListResponseSchema,
   AccessAccountUpdateRequestSchema,
   AccessAccountUpdateResponseSchema,
+  AccessCredentialProjectsGetRequestSchema,
+  AccessCredentialProjectsSetRequestSchema,
   AccessCredentialRevokeRequestSchema,
+  AccessCredentialProjectsGetResponseSchema,
+  AccessCredentialProjectsSetResponseSchema,
   AccessCredentialRevokeResponseSchema,
   AccessInvitationCreateRequestSchema,
   AccessInvitationCreateResponseSchema,
@@ -4260,6 +4264,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AccessAccountAvatarGetRequestSchema,
   AccessAccountRevokeRequestSchema,
   AccessAccountUpsertExternalRequestSchema,
+  AccessCredentialProjectsGetRequestSchema,
+  AccessCredentialProjectsSetRequestSchema,
   AccessCredentialRevokeRequestSchema,
   AccessInvitationCreateRequestSchema,
   AccessInvitationListRequestSchema,
@@ -5020,6 +5026,8 @@ export const ServerInfoStatusPayloadSchema = z
         // as plain file-path text instead of vision blocks.
         uploadedImageAttachments: z.boolean().optional(),
         daemonAccounts: z.boolean().optional(),
+        deviceProjectAccess: z.boolean().optional(),
+        restrictedProjectAccess: z.boolean().optional(),
       })
       .optional(),
   })
@@ -8841,6 +8849,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AccessAccountAvatarGetResponseSchema,
   AccessAccountRevokeResponseSchema,
   AccessAccountUpsertExternalResponseSchema,
+  AccessCredentialProjectsGetResponseSchema,
+  AccessCredentialProjectsSetResponseSchema,
   AccessCredentialRevokeResponseSchema,
   AccessInvitationCreateResponseSchema,
   AccessInvitationListResponseSchema,

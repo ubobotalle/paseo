@@ -599,6 +599,7 @@ export interface SessionOptions {
   browserToolsBroker?: BrowserToolsBroker | null;
   clientId: string;
   permissions: readonly DaemonPermission[];
+  deviceProjectIds?: ReadonlySet<string>;
   appVersion?: string | null;
   clientCapabilities?: Record<string, unknown> | null;
   onMessage: (msg: SessionOutboundMessage) => void;
@@ -989,6 +990,50 @@ export class Session {
   private readonly workspaceRegistry: WorkspaceRegistry;
   private readonly agentDirectory: AgentDirectory;
   private readonly directorySync: DirectorySyncService;
+  private readonly deviceProjectIds: ReadonlySet<string> | undefined;
+
+  isProjectRestricted(): boolean {
+    return this.deviceProjectIds !== undefined;
+  }
+
+  private includesProject(projectId: string | null | undefined): boolean {
+    return !this.deviceProjectIds || (projectId != null && this.deviceProjectIds.has(projectId));
+  }
+
+  private async canReadDeviceWorkspace(workspaceId: string | undefined): Promise<boolean> {
+    if (!workspaceId) return false;
+    const workspace = await this.workspaceRegistry.get(workspaceId);
+    if (!workspace || workspace.archivedAt || !this.includesProject(workspace.projectId))
+      return false;
+    const project = workspace.projectId
+      ? await this.projectRegistry.get(workspace.projectId)
+      : null;
+    return Boolean(project && !project.archivedAt);
+  }
+
+  private async canReadDeviceAgent(agentId: string): Promise<boolean> {
+    const agent = await this.getAgentPayloadById(agentId);
+    return agent !== null && this.canReadDeviceWorkspace(agent.workspaceId);
+  }
+
+  private async allowsProjectRead(message: SessionInboundMessage): Promise<boolean> {
+    switch (message.type) {
+      case "ping":
+      case "subscription.release.request":
+      case "agent.timeline.set_subscription.request":
+      case "project.list.request":
+      case "fetch_workspaces_request":
+      case "fetch_agents_request":
+        return true;
+      case "fetch_workspace_request":
+        return this.canReadDeviceWorkspace(message.workspaceId);
+      case "fetch_agent_request":
+      case "fetch_agent_timeline_request":
+        return this.canReadDeviceAgent(message.agentId);
+      default:
+        return false;
+    }
+  }
   private readonly filesystem: SessionFileSystem;
   private readonly github: ForgeService;
   private readonly renameCurrentBranch: typeof renameCurrentBranchDefault;
@@ -1155,7 +1200,8 @@ export class Session {
     this.browserToolsBroker = options.browserToolsBroker;
     this.createNetworkTunnelTicket = createNetworkTunnelTicket;
     this.clientId = clientId;
-    this.authorization = new SessionAuthorization(permissions);
+    this.deviceProjectIds = options.deviceProjectIds;
+    this.authorization = new SessionAuthorization(this.devicePermissions(permissions));
 
     this.appVersion = appVersion ?? null;
     this.clientCapabilities = parseClientCapabilities(clientCapabilities);
@@ -1224,6 +1270,7 @@ export class Session {
         retainWorkspaceDemand: (key, cwd) => this.workspaceObservation.retainCwdDemand(key, cwd),
       },
       downloadTokenStore,
+      getCredentialId: () => options.getAccessCallerContext?.().credentialId,
       paseoHome,
       daemonState: this.daemonState,
       fileObserver: this.workspaceFileObserver,
@@ -1880,12 +1927,20 @@ export class Session {
     msg: Extract<SessionInboundMessage, { type: "agent.timeline.set_subscription.request" }>,
     source?: object,
   ): Promise<void> {
-    const agentIds = [...new Set(msg.agentIds)].sort();
+    const requestedIds = [...new Set(msg.agentIds)].sort();
+    const agentIds = this.deviceProjectIds
+      ? (
+          await Promise.all(
+            requestedIds.map(async (id) => ((await this.canReadDeviceAgent(id)) ? id : null)),
+          )
+        ).filter((id): id is string => id !== null)
+      : requestedIds;
     // Attach before comparing: a row appended after the comparison reaches this owner live.
     const owner = this.subscribeAgentTimelines(agentIds);
-    const freshness = msg.cursors
-      ? await this.answerTimelineFreshness(agentIds, msg.cursors, source)
-      : {};
+    const freshness =
+      msg.cursors && !this.deviceProjectIds
+        ? await this.answerTimelineFreshness(agentIds, msg.cursors, source)
+        : {};
     this.emitForSource(
       {
         type: "agent.timeline.set_subscription.response",
@@ -3138,7 +3193,10 @@ export class Session {
           },
           "agent.session.inbound",
         );
-      if (!this.authorization.allowsInbound(msg)) {
+      if (
+        !this.authorization.allowsInbound(msg) ||
+        (this.deviceProjectIds && !(await this.allowsProjectRead(msg)))
+      ) {
         const requestId = sessionRequestId(msg);
         if (requestId) {
           this.emit({
@@ -3193,8 +3251,14 @@ export class Session {
     }
   }
 
+  private devicePermissions(permissions: readonly DaemonPermission[]): readonly DaemonPermission[] {
+    return this.deviceProjectIds
+      ? permissions.filter((permission) => permission === "workspace.read")
+      : permissions;
+  }
+
   public setPermissions(permissions: readonly DaemonPermission[]): void {
-    this.authorization.replacePermissions(permissions);
+    this.authorization.replacePermissions(this.devicePermissions(permissions));
     this.projectIcons.clear();
     this.connectedHostSession?.revoke();
     if (!this.authorization.allowsPermission("workspace.write")) {
@@ -7183,7 +7247,7 @@ export class Session {
     ]);
     const activeProjects = new Map(
       persistedProjects
-        .filter((project) => !project.archivedAt)
+        .filter((project) => !project.archivedAt && this.includesProject(project.projectId))
         .map((project) => [project.projectId, project] as const),
     );
     const placementsByWorkspaceId = new Map<string, ProjectPlacementPayload | null>();
@@ -7191,7 +7255,7 @@ export class Session {
     const pairs = persistedWorkspaces.flatMap((workspace) => {
       if (workspace.archivedAt) return [];
       if (workspace.projectId === null) {
-        if (includeProjectless) {
+        if (includeProjectless && !this.deviceProjectIds) {
           placementsByWorkspaceId.set(workspace.workspaceId, null);
         }
         return [];
@@ -7296,7 +7360,7 @@ export class Session {
     const limit = request.page?.limit ?? 200;
     const cursorToken = request.page?.cursor;
     const activePlacementsByWorkspaceId =
-      scope === "active"
+      scope === "active" || this.deviceProjectIds
         ? await this.buildActiveProjectPlacementsByWorkspaceId(includeProjectless)
         : null;
 
@@ -7822,6 +7886,7 @@ export class Session {
         {
           includeProjectless:
             options?.includeProjectless ?? this.supports(CLIENT_CAPS.projectlessWorkspaces),
+          projectIds: this.deviceProjectIds,
         },
       );
     } catch (error) {
@@ -8518,7 +8583,7 @@ export class Session {
             this.delivery.forSource(owner.source, () => this.isProviderVisibleToClient(provider)),
           filter: request.filter,
           backgroundVisibility,
-          syncEnabled: Boolean(request.sync),
+          syncEnabled: Boolean(request.sync && !this.deviceProjectIds),
           emit: (message) => {
             if (message.type === "agent_update") owner.emit(message);
           },
@@ -8526,9 +8591,10 @@ export class Session {
         this.refreshObservationProducers();
       }
 
-      const synced = request.sync
-        ? await this.readAgentDirectorySync(request, backgroundVisibility)
-        : null;
+      const synced =
+        request.sync && !this.deviceProjectIds
+          ? await this.readAgentDirectorySync(request, backgroundVisibility)
+          : null;
       const payload = synced
         ? synced.payload
         : await this.listFetchAgentsEntries(request, backgroundVisibility);
@@ -8666,7 +8732,7 @@ export class Session {
       ? {
           subscriptionId: owner.id,
           owner,
-          syncEnabled: Boolean(request.sync),
+          syncEnabled: Boolean(request.sync && !this.deviceProjectIds),
           filter: {
             ...request.filter,
             ...(request.includeBackground ? { includeBackground: true } : {}),
@@ -8696,12 +8762,13 @@ export class Session {
         },
         "fetch_workspaces_request_received",
       );
-      const { payload, clientWorkspaces } = request.sync
-        ? await this.readWorkspaceDirectorySync(request)
-        : await this.listFetchWorkspacesEntries(request).then((page) => ({
-            payload: page,
-            clientWorkspaces: page.entries,
-          }));
+      const { payload, clientWorkspaces } =
+        request.sync && !this.deviceProjectIds
+          ? await this.readWorkspaceDirectorySync(request)
+          : await this.listFetchWorkspacesEntries(request).then((page) => ({
+              payload: page,
+              clientWorkspaces: page.entries,
+            }));
 
       this.sessionLogger.debug(
         {
@@ -8798,12 +8865,13 @@ export class Session {
     try {
       const projects = await Promise.all(
         (await this.projectRegistry.list())
-          .filter((project) => !project.archivedAt)
+          .filter((project) => !project.archivedAt && this.includesProject(project.projectId))
           .map((project) => this.buildProjectDescriptor(project)),
       );
-      const synchronized = request.sync
-        ? this.directorySync.synchronizeProjects(projects, request.sync)
-        : null;
+      const synchronized =
+        request.sync && !this.deviceProjectIds
+          ? this.directorySync.synchronizeProjects(projects, request.sync)
+          : null;
       this.emit({
         type: "project.list.response",
         payload: {

@@ -1284,7 +1284,7 @@ export class WorkspaceDirectory {
 
   async listFetchEntries(
     request: FetchWorkspacesRequestMessage,
-    options?: { includeProjectless?: boolean },
+    options?: { includeProjectless?: boolean; projectIds?: ReadonlySet<string> },
   ): Promise<{
     entries: FetchWorkspacesResponseEntry[];
     emptyProjects: WorkspaceProjectDescriptor[];
@@ -1301,19 +1301,28 @@ export class WorkspaceDirectory {
       this.bucketHistoryByWorkspaceId.keys(),
       activeWorkspaceRecords(persistedWorkspaces, persistedProjects),
     );
+    const scopedProjects = options?.projectIds
+      ? persistedProjects.filter((project) => options.projectIds!.has(project.projectId))
+      : persistedProjects;
+    const scopedWorkspaces = options?.projectIds
+      ? persistedWorkspaces.filter(
+          (workspace) =>
+            workspace.projectId !== null && options.projectIds!.has(workspace.projectId),
+        )
+      : persistedWorkspaces;
     const limit = request.page?.limit ?? 200;
     const cursorToken = request.page?.cursor;
     const emptyProjects = this.resolveFetchEmptyProjects({
-      persistedWorkspaces,
-      persistedProjects,
+      persistedWorkspaces: scopedWorkspaces,
+      persistedProjects: scopedProjects,
       filter,
       cursorToken,
     });
 
     if (!request.sort?.length) {
       const result = await this.queryFromLoadedRecords({
-        persistedWorkspaces,
-        persistedProjects,
+        persistedWorkspaces: scopedWorkspaces,
+        persistedProjects: scopedProjects,
         filter,
         includeProjectless,
         limit,
@@ -1341,8 +1350,8 @@ export class WorkspaceDirectory {
     }
 
     const sorted = await this.listSortedFetchEntries({
-      persistedWorkspaces,
-      persistedProjects,
+      persistedWorkspaces: scopedWorkspaces,
+      persistedProjects: scopedProjects,
       filter,
       includeProjectless,
       sort,

@@ -7562,6 +7562,18 @@ export class DaemonClientCore {
     });
   }
 
+  async getDeviceProjectAccess(credentialId: string) {
+    return this.sendNamespacedCorrelatedSessionRequest<"access.credential.projects.get.response">({
+      message: { type: "access.credential.projects.get.request", credentialId },
+    });
+  }
+
+  async setDeviceProjectAccess(credentialId: string, projectIds: string[] | null) {
+    return this.sendNamespacedCorrelatedSessionRequest<"access.credential.projects.set.response">({
+      message: { type: "access.credential.projects.set.request", credentialId, projectIds },
+    });
+  }
+
   async revokeAccessCredential(
     credentialId: string,
     requestId?: string,

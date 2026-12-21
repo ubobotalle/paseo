@@ -651,7 +651,28 @@ interface PluginSessionConnection extends SessionConnectionBase {
 
 type SessionConnection = ReconnectableSessionConnection | PluginSessionConnection;
 
+function isDeviceProjectResponse(message: SessionOutboundMessage): boolean {
+  switch (message.type) {
+    case "status":
+      return message.payload.status === "server_info";
+    case "rpc_error":
+    case "pong":
+    case "subscription.release.response":
+    case "project.list.response":
+    case "fetch_workspaces_response":
+    case "fetch_workspace_response":
+    case "fetch_agents_response":
+    case "fetch_agent_response":
+    case "fetch_agent_timeline_response":
+    case "agent.timeline.set_subscription.response":
+      return true;
+    default:
+      return false;
+  }
+}
+
 interface SocketSessionOptions {
+  deviceProjectIds?: ReadonlySet<string>;
   principalId: string;
   accountId?: string;
   getAccessCallerContext?: SessionOptions["getAccessCallerContext"];
@@ -1235,7 +1256,14 @@ export class VoiceAssistantWebSocketServer {
       pushNotificationSender,
     );
     this.pushNotifications = push.pushNotifications;
-    this.pushNotificationSender = push.pushNotificationSender;
+    // Legacy push tokens are host-wide and have no authenticated credential owner.
+    this.pushNotificationSender = {
+      send: async (payload, kind) => {
+        if (!this.accessService?.hasRestrictedDevices()) {
+          await push.pushNotificationSender.send(payload, kind);
+        }
+      },
+    };
 
     this.agentManager.setAgentAttentionCallback((params) => {
       void this.broadcastAgentAttention(params).catch((err) => {
@@ -1786,6 +1814,15 @@ export class VoiceAssistantWebSocketServer {
     reportRejection: boolean,
   ): { sockets: WebSocketLike[]; payload: string; bytes: number } | null {
     const writableSockets = [...sockets].filter((ws) => {
+      const session = this.sessions.get(ws)?.session;
+      if (
+        session?.isProjectRestricted() &&
+        (message.type === "session"
+          ? !isDeviceProjectResponse(message.message)
+          : message.type !== "pong")
+      ) {
+        return false;
+      }
       if (
         message.type === "session" &&
         this.sessions.get(ws)?.session.delivery.permits(ws, message.message) !== true
@@ -2114,8 +2151,11 @@ export class VoiceAssistantWebSocketServer {
       identity,
     } = params;
     let connection: SessionConnection | null = null;
+    const projectIds = this.accessService?.getDeviceProjectIds(admission.credentialId) ?? null;
+    const deviceProjectIds = projectIds === null ? undefined : new Set(projectIds);
 
     const session = this.createSocketSession({
+      deviceProjectIds,
       principalId: admission.principalId,
       accountId: admission.accountId,
       clientId,
@@ -2160,25 +2200,27 @@ export class VoiceAssistantWebSocketServer {
         if (!connection) {
           return;
         }
+        if (deviceProjectIds && !isDeviceProjectResponse(msg)) return;
         this.sendToConnection(connection, wrapSessionMessage(msg));
       },
       onMessageToSource: async (source, msg) => {
         if (!connection || !connection.sockets.has(source as WebSocketLike)) {
           return;
         }
+        if (deviceProjectIds && !isDeviceProjectResponse(msg)) return;
         await this.sendMessageToClientAndWait(source as WebSocketLike, wrapSessionMessage(msg));
       },
       onBinaryMessage: (frame) => {
         if (!connection) {
           return;
         }
-        this.sendBinaryToConnection(connection, frame);
+        if (!deviceProjectIds) this.sendBinaryToConnection(connection, frame);
       },
       onBinaryMessageToSource: async (source, frame) => {
         if (!connection || !connection.sockets.has(source as WebSocketLike)) {
           throw new Error("File transfer source socket is no longer attached");
         }
-        await this.sendBinaryToClientAndWait(source as WebSocketLike, frame);
+        if (!deviceProjectIds) await this.sendBinaryToClientAndWait(source as WebSocketLike, frame);
       },
       getTransportBufferedAmount: (source) => {
         if (!connection) {
@@ -2242,6 +2284,7 @@ export class VoiceAssistantWebSocketServer {
   private createSocketSession(options: SocketSessionOptions): Session {
     return new Session({
       accessService: this.accessService,
+      deviceProjectIds: options.deviceProjectIds,
       getAccessCallerContext: options.getAccessCallerContext,
       onAccessSessionEvict: options.onAccessSessionEvict,
       onAccessPolicyApplied: options.onAccessPolicyApplied,
@@ -3061,8 +3104,8 @@ export class VoiceAssistantWebSocketServer {
     const session = connection.session;
     const passwordStatus = this.passwordStore.getStatus();
     const currentAccount = this.resolveCurrentAccountPayload(connection);
-    return {
-      status: "server_info",
+    const base = {
+      status: "server_info" as const,
       protocolVersion: WS_PROTOCOL_VERSION,
       serverId: this.serverId,
       hostname: getHostName(),
@@ -3077,11 +3120,31 @@ export class VoiceAssistantWebSocketServer {
       localCredentialAuth: connection.authMethod === "local_credential",
       ...(currentAccount ? { currentAccount } : {}),
       ...(this.serverCapabilities ? { capabilities: this.serverCapabilities } : {}),
+    };
+    const transportFeatures = {
+      // COMPAT(relayProtectedSecurity): added in v0.13.0, remove gate after 2027-04-21.
+      relayProtectedSecurity: true,
+      binaryChunkingV1: true,
+      ...(this.frameCodecs.length > 0
+        ? { frameCodecs: this.frameCodecs.map((codec) => codec.id) }
+        : {}),
+    };
+    if (session.isProjectRestricted()) {
+      return {
+        ...base,
+        features: {
+          ...transportFeatures,
+          restrictedProjectAccess: true,
+          ownedSubscriptions: true,
+          projectList: true,
+        },
+      };
+    }
+    return {
+      ...base,
       features: {
         connectedHosts: true,
         hostMultiplexing: true,
-        // COMPAT(relayProtectedSecurity): added in v0.13.0, remove gate after 2027-04-21.
-        relayProtectedSecurity: true,
         usageSetting: true,
         usageSources: true,
         // COMPAT(daemonToolsConfig): added in v0.18.2, remove gate after 2027-06-01.
@@ -3092,10 +3155,7 @@ export class VoiceAssistantWebSocketServer {
         providerOptionControls: true,
         entityMetadata: true,
         diffSubscription: true,
-        binaryChunkingV1: true,
-        ...(this.frameCodecs.length > 0
-          ? { frameCodecs: this.frameCodecs.map((codec) => codec.id) }
-          : {}),
+        ...transportFeatures,
         agentRequestReceipts: true,
         workspaceRequestReceipts: true,
         creationLifecycle: true,
@@ -3361,7 +3421,7 @@ export class VoiceAssistantWebSocketServer {
         unarchiveAgent: true,
         // COMPAT(providerSubagentArchive): added in v0.23.0, remove gate after 2027-06-16.
         providerSubagentArchive: true,
-        ...(this.accessService ? { daemonAccounts: true } : {}),
+        ...(this.accessService ? { daemonAccounts: true, deviceProjectAccess: true } : {}),
       },
     };
   }
@@ -3503,7 +3563,21 @@ export class VoiceAssistantWebSocketServer {
         );
         return;
       }
+      if (event.kind === "credential_projects_changed") {
+        this.downloadTokenStore.revokeCredential(event.credentialId);
+        this.networkTunnel.revokeCredential(event.credentialId);
+        this.evictInBackground(
+          this.evictSessionsMatching({
+            shouldEvict: (connection) => connection.credentialId === event.credentialId,
+            closeReason: "Device project access changed",
+            closeCode: 1012,
+            logReason: "Session evicted after device project access changed",
+          }),
+        );
+        return;
+      }
       if (event.kind === "credential_revoked") {
+        this.downloadTokenStore.revokeCredential(event.credentialId);
         this.networkTunnel.revokeCredential(event.credentialId);
         this.evictInBackground(
           this.evictSessionsMatching({
@@ -3591,6 +3665,7 @@ export class VoiceAssistantWebSocketServer {
   private accessCallerOf(connection: SessionConnection): AccessCallerIdentity {
     return {
       accountId: connection.accountId,
+      credentialId: connection.credentialId,
       provenDevice: connection.provenDevice,
       transport: this.accessTransportOf(connection),
       sessionId: connection.session.getSessionId(),
@@ -3697,6 +3772,7 @@ export class VoiceAssistantWebSocketServer {
     shouldEvict: (connection: SessionConnection) => boolean;
     shouldEvictPending?: (ws: WebSocketLike, pending: PendingConnection) => boolean;
     closeReason: string;
+    closeCode?: number;
     logReason: string;
     broadcastServerInfo?: boolean;
   }): Promise<number> {
@@ -3709,6 +3785,7 @@ export class VoiceAssistantWebSocketServer {
     options: {
       shouldEvictPending?: (ws: WebSocketLike, pending: PendingConnection) => boolean;
       closeReason: string;
+      closeCode?: number;
       logReason: string;
       broadcastServerInfo?: boolean;
     },
@@ -3732,7 +3809,7 @@ export class VoiceAssistantWebSocketServer {
     // Every matching session loses its sockets and tunnels before any cleanup is awaited, so a
     // slow or failing cleanup cannot leave a later session usable.
     for (const connection of evictedConnections) {
-      this.detachEvictedSessionConnection(connection, options.closeReason);
+      this.detachEvictedSessionConnection(connection, options.closeReason, options.closeCode);
     }
     const cleanups = await Promise.allSettled(
       evictedConnections.map((connection) => this.cleanupConnection(connection, options.logReason)),
@@ -3761,7 +3838,11 @@ export class VoiceAssistantWebSocketServer {
     );
   }
 
-  private detachEvictedSessionConnection(connection: SessionConnection, closeReason: string): void {
+  private detachEvictedSessionConnection(
+    connection: SessionConnection,
+    closeReason: string,
+    closeCode = WS_CLOSE_DAEMON_AUTH_FAILED,
+  ): void {
     if (connection.lifecycle === "reconnectable") {
       if (connection.externalDisconnectCleanupTimeout) {
         clearTimeout(connection.externalDisconnectCleanupTimeout);
@@ -3778,7 +3859,7 @@ export class VoiceAssistantWebSocketServer {
       this.socketIdentities.delete(socket);
       this.applicationSocketLease.release(socket);
       try {
-        socket.close(WS_CLOSE_DAEMON_AUTH_FAILED, closeReason);
+        socket.close(closeCode, closeReason);
       } catch {
         // ignore close errors
       }
@@ -4066,6 +4147,7 @@ export class VoiceAssistantWebSocketServer {
       }
       return true;
     }
+    if (activeConnection.session.isProjectRestricted()) return true;
     let handling: Promise<void>;
     if (decodedFrame.kind === "plugin") {
       const { frame } = decodedFrame;
@@ -4388,7 +4470,8 @@ export class VoiceAssistantWebSocketServer {
     message: Extract<WSInboundMessage, { type: "session" }>,
   ): Promise<void> {
     const link =
-      message.message.type === "hosts.link.open.request" || this.hostLinks.has(ws)
+      !activeConnection.session.isProjectRestricted() &&
+      (message.message.type === "hosts.link.open.request" || this.hostLinks.has(ws))
         ? this.hostLink(ws, activeConnection)
         : null;
     if (link?.handles(message.message)) {

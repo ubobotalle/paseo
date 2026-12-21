@@ -2245,6 +2245,11 @@ export const ar: TranslationResources = {
       addDevice: "إضافة جهاز",
       inviteExpiresMinutes: "تنتهي الدعوة خلال {{count}} د",
       inviteExpiresHours: "تنتهي الدعوة خلال {{count}} س",
+      projectAccess: "الوصول إلى المشاريع",
+      projectAccessAll: "كل المشاريع حسب صلاحيات الحساب",
+      projectAccessSelected: "المشاريع المحددة للقراءة فقط",
+      projectAccessHint:
+        "اختر المشاريع التي يمكن لهذا الجهاز قراءتها. يؤدي ترك القائمة فارغة إلى حظر الوصول إلى جميع المشاريع. تتوقف الإشعارات الفورية على هذا المضيف ما دام أي جهاز لديه وصول مقيّد إلى المشاريع.",
       inviteExpiresDays: "تنتهي الدعوة خلال {{count}} ي",
       inviteeUnnamed: "حساب مدعو",
       loading: "جارٍ تحميل الوصول...",

@@ -241,6 +241,13 @@ export class AgentDirectoryReplica {
     return accepted;
   }
 
+  clearForProjectAccessChange(): void {
+    for (const agentId of this.observedDetails.keys()) this.advance(agentId);
+    this.observedDetails.clear();
+    this.archiveOverlays.clear();
+    this.commitSnapshot([], [], false);
+  }
+
   commitSnapshot(
     entries: FetchAgentsEntry[],
     deltas: readonly AgentDirectoryDelta[],

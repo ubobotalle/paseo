@@ -88,12 +88,14 @@ export function YourAccountSection({
   account,
   nowMs,
   actions,
+  onEditProjects,
   onEditProfile,
 }: {
   serverId: string;
   account: AccountView;
   nowMs: number;
   actions: AccountsSectionActions;
+  onEditProjects?: (device: DeviceView) => void;
   onEditProfile: () => void;
 }) {
   const { t } = useTranslation();
@@ -105,6 +107,7 @@ export function YourAccountSection({
           account={account}
           nowMs={nowMs}
           actions={actions}
+          onEditProjects={onEditProjects}
           defaultExpanded
           onEditProfile={onEditProfile}
         />
@@ -119,6 +122,7 @@ export function SharedAccessSection({
   invitations,
   nowMs,
   actions,
+  onEditProjects,
   onAddDeviceForAccount,
 }: {
   serverId: string;
@@ -126,6 +130,7 @@ export function SharedAccessSection({
   invitations: readonly InvitationView[];
   nowMs: number;
   actions: AccountsSectionActions;
+  onEditProjects?: (device: DeviceView) => void;
   /** Offers `Add device` on each shared account. Without it the button is not drawn. */
   onAddDeviceForAccount?: (account: InviteTargetAccount) => void;
 }) {
@@ -141,6 +146,7 @@ export function SharedAccessSection({
             account={account}
             nowMs={nowMs}
             actions={actions}
+            onEditProjects={onEditProjects}
             onAddDevice={onAddDeviceForAccount}
           />
         ))}
@@ -191,6 +197,7 @@ function AccountRow({
   account,
   nowMs,
   actions,
+  onEditProjects,
   defaultExpanded = false,
   onAddDevice,
   onEditProfile,
@@ -199,6 +206,7 @@ function AccountRow({
   account: AccountView;
   nowMs: number;
   actions: AccountsSectionActions;
+  onEditProjects?: (device: DeviceView) => void;
   defaultExpanded?: boolean;
   onAddDevice?: (account: InviteTargetAccount) => void;
   /** Offers `Edit` on the row. Only your own account has a profile you can change. */
@@ -248,6 +256,7 @@ function AccountRow({
           device={device}
           nowMs={nowMs}
           onRevoke={actions.revokeDevice}
+          onEditProjects={onEditProjects}
         />
       ))}
       {account.devices.length === 0 ? (
@@ -268,15 +277,19 @@ function DeviceRow({
   device,
   nowMs,
   onRevoke,
+  onEditProjects,
 }: {
   device: DeviceView;
   nowMs: number;
   onRevoke: AccountsSectionActions["revokeDevice"];
+  onEditProjects?: (device: DeviceView) => void;
 }) {
   const { t } = useTranslation();
   const handleRevoke = useCallback(() => {
     void onRevoke(device);
   }, [device, onRevoke]);
+
+  const handleEditProjects = useCallback(() => onEditProjects?.(device), [device, onEditProjects]);
 
   let status: string | null;
   if (device.isThisDevice) {
@@ -295,6 +308,15 @@ function DeviceRow({
     >
       <TrailingGroup>
         {status ? <Text style={styles.status}>{status}</Text> : null}
+        {device.canRevoke && onEditProjects ? (
+          <Button
+            variant="outline"
+            onPress={handleEditProjects}
+            testID={`devices-edit-projects-${device.credentialId}`}
+          >
+            {t("devices.access.projectAccess")}
+          </Button>
+        ) : null}
         {device.canRevoke ? (
           <Button
             variant="outline"

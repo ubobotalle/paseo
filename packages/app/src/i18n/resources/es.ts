@@ -2266,6 +2266,11 @@ export const es: TranslationResources = {
       addDevice: "Añadir dispositivo",
       inviteExpiresMinutes: "La invitación caduca en {{count}} min",
       inviteExpiresHours: "La invitación caduca en {{count}} h",
+      projectAccess: "Acceso a proyectos",
+      projectAccessAll: "Todos los proyectos según los permisos de la cuenta",
+      projectAccessSelected: "Proyectos seleccionados en modo de solo lectura",
+      projectAccessHint:
+        "Selecciona los proyectos que este dispositivo puede leer. Si no seleccionas ninguno, el dispositivo no podrá acceder a ningún proyecto. Las notificaciones push de este host se pausan mientras algún dispositivo tenga acceso restringido.",
       inviteExpiresDays: "La invitación caduca en {{count}} d",
       inviteeUnnamed: "Cuenta invitada",
       loading: "Cargando acceso...",

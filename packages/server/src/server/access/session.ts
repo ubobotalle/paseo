@@ -20,6 +20,11 @@ type AccessRequest<T extends AccessInboundMessage["type"]> = Extract<
   { type: T }
 >;
 
+type ProjectAccessRequest = Extract<
+  AccessInboundMessage,
+  { type: `access.credential.projects.${string}` }
+>;
+
 function isAccessMessage(message: SessionInboundMessage): message is AccessInboundMessage {
   return message.type.startsWith("access.");
 }
@@ -96,7 +101,14 @@ export class AccessSession {
 
   private async handle(message: AccessInboundMessage): Promise<void> {
     try {
-      await this.execute(message);
+      if (
+        message.type === "access.credential.projects.get.request" ||
+        message.type === "access.credential.projects.set.request"
+      ) {
+        this.manageDeviceProjects(message);
+      } else {
+        await this.execute(message);
+      }
     } catch (error) {
       this.fail(message, error);
     }
@@ -118,7 +130,24 @@ export class AccessSession {
     });
   }
 
-  private async execute(message: AccessInboundMessage): Promise<void> {
+  private manageDeviceProjects(message: ProjectAccessRequest): void {
+    const updating = message.type === "access.credential.projects.set.request";
+    const result = this.accessService.manageDeviceProjects(
+      this.caller(),
+      message.credentialId,
+      updating ? message.projectIds : undefined,
+    );
+    this.emit({
+      type: updating
+        ? "access.credential.projects.set.response"
+        : "access.credential.projects.get.response",
+      payload: { requestId: message.requestId, ...result },
+    });
+  }
+
+  private async execute(
+    message: Exclude<AccessInboundMessage, ProjectAccessRequest>,
+  ): Promise<void> {
     const caller = this.caller();
     switch (message.type) {
       case "access.status.get.request": {

@@ -95,5 +95,8 @@ export const accessSchema: SchemaModule = {
     {
       up: (sql) => sql.exec(SCHEMA_V3),
     },
+    {
+      up: (sql) => sql.exec("ALTER TABLE device_credentials ADD COLUMN project_ids_json TEXT"),
+    },
   ],
 };

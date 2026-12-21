@@ -2249,6 +2249,11 @@ export const ptBR: TranslationResources = {
       addDevice: "Adicionar dispositivo",
       inviteExpiresMinutes: "O convite expira em {{count}} min",
       inviteExpiresHours: "O convite expira em {{count}} h",
+      projectAccess: "Acesso a projetos",
+      projectAccessAll: "Todos os projetos conforme as permissões da conta",
+      projectAccessSelected: "Projetos selecionados em modo somente leitura",
+      projectAccessHint:
+        "Selecione os projetos que este dispositivo pode ler. Deixar a lista vazia bloqueia o acesso a todos os projetos. As notificações push deste host ficam pausadas enquanto houver um dispositivo com acesso restrito.",
       inviteExpiresDays: "O convite expira em {{count}} d",
       inviteeUnnamed: "Conta convidada",
       loading: "Carregando acesso...",

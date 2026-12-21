@@ -565,6 +565,37 @@ export class AccessStore {
     );
   }
 
+  getDeviceProjectIds(credentialId: string): string[] | null {
+    return this.database.read((sql) => {
+      const row = sql.get<{ project_ids_json: string | null }>(
+        "SELECT project_ids_json FROM device_credentials WHERE id = ?",
+        credentialId,
+      );
+      return row?.project_ids_json == null ? null : JSON.parse(row.project_ids_json);
+    });
+  }
+
+  hasRestrictedDevices(): boolean {
+    return this.database.read((sql) =>
+      Boolean(
+        sql.get(
+          "SELECT 1 FROM device_credentials WHERE revoked_at IS NULL AND project_ids_json IS NOT NULL LIMIT 1",
+        ),
+      ),
+    );
+  }
+
+  setDeviceProjectIds(credentialId: string, projectIds: string[] | null): boolean {
+    return this.database.write(
+      (sql) =>
+        sql.run(
+          "UPDATE device_credentials SET project_ids_json = ? WHERE id = ? AND revoked_at IS NULL",
+          projectIds === null ? null : JSON.stringify(projectIds),
+          credentialId,
+        ).changes > 0,
+    );
+  }
+
   revokeCredential(credentialId: string): boolean {
     const nowIso = this.now().toISOString();
     return this.database.write((sql) => {

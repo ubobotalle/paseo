@@ -210,6 +210,8 @@ export class DirectorySync {
   private readonly abortSessionWaits = new Set<() => void>();
   private cacheLoad: Promise<void> | null = null;
   private cacheAccepted = false;
+  private projectRestricted = false;
+  private restrictedRefresh: ReturnType<typeof setInterval> | null = null;
   private revision = 0;
   private workspaceRevision = 0;
   private readonly routeDemandIds = new Set<string>();
@@ -261,7 +263,23 @@ export class DirectorySync {
     workspaceLabels.disconnect(this.serverId);
     this.connection = connection;
     this.abortPendingSessionWaits();
+    this.stopRestrictedRefresh();
     if (!connection.client || connection.status !== "online") return true;
+    this.projectRestricted =
+      connection.client.getLastServerInfoMessage()?.features?.restrictedProjectAccess === true;
+    if (this.projectRestricted) {
+      // The previous connection may have had broader access. Clear that baseline before reading.
+      this.revision += 1;
+      this.workspaceRevision += 1;
+      this.cursors = {};
+      this.cacheAccepted = true;
+      this.agents.clearForProjectAccessChange();
+      const empty = { projects: new Map(), workspaces: new Map() };
+      this.workspaces.commitSnapshot(empty, []);
+      this.restrictedRefresh = setInterval(() => {
+        if (this.hasDemand()) void this.refreshDemand().catch(() => undefined);
+      }, 15_000);
+    }
     this.stopObservingReplies = this.applyWorkspaceUpdatesBeforeReplies(connection.client);
     if (this.scriptStatusDemand.size > 0) this.observeScriptStatusEvents();
     // Reattach labels here because route-only demand can satisfy the epoch before full demand requests them.
@@ -318,6 +336,7 @@ export class DirectorySync {
   }
 
   dispose(): void {
+    this.stopRestrictedRefresh();
     this.stopObservingReplies?.();
     this.stopObservingReplies = null;
     this.cancelPendingWorkspaceDeltas();
@@ -329,6 +348,11 @@ export class DirectorySync {
     this.fullDemandSources.clear();
     this.routeDemandIds.clear();
     workspaceLabels.removeHost(this.serverId);
+  }
+
+  private stopRestrictedRefresh(): void {
+    if (this.restrictedRefresh !== null) clearInterval(this.restrictedRefresh);
+    this.restrictedRefresh = null;
   }
 
   private releaseSubscriptions(): void {
@@ -443,7 +467,7 @@ export class DirectorySync {
   }
 
   private observeDirectoryEvents(): void {
-    if (this.eventSubscription) return;
+    if (this.projectRestricted || this.eventSubscription) return;
     const { client, source } = this.requireOnline();
     this.eventSubscription = client.observeEvents(["project.update"]);
     this.eventSubscription.subscribe({
@@ -457,7 +481,7 @@ export class DirectorySync {
 
   // Script status has its own subscription so a workspace screen can hold it without the directory.
   private observeScriptStatusEvents(): void {
-    if (this.scriptStatusSubscription) return;
+    if (this.projectRestricted || this.scriptStatusSubscription) return;
     const { client, source } = this.requireOnline();
     this.scriptStatusSubscription = client.observeEvents(["script_status_update"]);
     this.scriptStatusSubscription.subscribe({
@@ -511,8 +535,8 @@ export class DirectorySync {
       this.fullDemandSources.size > 0
         ? this.refreshAll()
         : Promise.all([
-            this.refreshAgentsInternal({ subscribe: {} }, false),
-            this.refreshWorkspacesInternal({ subscribe: true }, false),
+            this.refreshAgentsInternal(this.projectRestricted ? {} : { subscribe: {} }, false),
+            this.refreshWorkspacesInternal({ subscribe: !this.projectRestricted }, false),
           ]).then(() => undefined);
     this.demandRefresh = refresh
       .then(() => {
@@ -544,11 +568,11 @@ export class DirectorySync {
   }
 
   async loadCachedAgent(agentId: string): Promise<void> {
-    if (!this.checkpoints) return;
+    if (!this.checkpoints || this.projectRestricted) return;
     if (useSessionStore.getState().sessions[this.serverId]?.agents.has(agentId)) return;
     const token = this.agents.captureCache(agentId);
     const agent = await this.checkpoints.readAgent(this.serverId, agentId);
-    if (!agent) return;
+    if (!agent || this.projectRestricted) return;
     const session = useSessionStore.getState().sessions[this.serverId];
     if (!session || session.agents.has(agentId)) return;
     this.agents.commitCachedAgent(token, agent);
@@ -565,11 +589,11 @@ export class DirectorySync {
   }
 
   private async loadCachedWorkspace(workspaceId: string): Promise<void> {
-    if (!this.checkpoints) return;
+    if (!this.checkpoints || this.projectRestricted) return;
     if (useSessionStore.getState().sessions[this.serverId]?.workspaces.has(workspaceId)) return;
     const revision = this.workspaceRevision;
     const cached = await this.checkpoints.readWorkspace(this.serverId, workspaceId);
-    if (!cached) return;
+    if (!cached || this.projectRestricted) return;
     if (this.workspaceRevision !== revision) return;
     const session = useSessionStore.getState().sessions[this.serverId];
     if (!session) return;
@@ -815,8 +839,8 @@ export class DirectorySync {
 
   async refreshAll(): Promise<void> {
     await Promise.all([
-      this.refreshAgents({ subscribe: {} }),
-      this.refreshWorkspaces({ subscribe: true }),
+      this.refreshAgents(this.projectRestricted ? {} : { subscribe: {} }),
+      this.refreshWorkspaces({ subscribe: !this.projectRestricted }),
     ]);
     this.flushPendingWorkspaceDeltas();
     this.checkpoints?.replaceDirectoryBaseline?.(this.serverId, {

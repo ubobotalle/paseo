@@ -401,6 +401,134 @@ describe("daemon accounts & admission integration", () => {
     return handle;
   }
 
+  test("limits two paired phones on the same account to their own projects and reapplies policy on reconnect", async () => {
+    const daemon = await bootDaemon({ agentClients: createTestAgentClients({}) });
+    const serverId = daemon.daemon.getServerId();
+    const wsUrl = `ws://127.0.0.1:${daemon.port}/ws`;
+    const owner = await openRawWsSession({
+      url: "ws://localhost/ws",
+      createConnection: () => connect(daemon.ownerEndpoint!),
+      hello: {
+        type: "hello",
+        protocolVersion: DAEMON_PROTOCOL_VERSION,
+        clientId: "cid_projects_owner",
+        clientType: "browser",
+      },
+    });
+    await owner.rpc({ type: "access.policy.set.request", mode: "protected" });
+    const projects = await Promise.all(
+      ["a", "b"].map(async (name) => {
+        const cwd = join(daemon.workDir, name);
+        await mkdir(cwd, { recursive: true });
+        const opened = await owner.rpc({ type: "open_project_request", cwd });
+        expect(opened.type).toBe("open_project_response");
+        const workspace = opened.payload.workspace as { id: string; projectId: string };
+        expect(workspace).toMatchObject({ id: expect.any(String), projectId: expect.any(String) });
+        const created = await owner.rpc({
+          type: "create_agent_request",
+          config: { provider: "codex", cwd },
+          workspaceId: workspace.id,
+        });
+        expect(created.payload.agent).toMatchObject({ id: expect.any(String) });
+        return {
+          id: workspace.id,
+          projectId: workspace.projectId,
+          agentId: (created.payload.agent as { id: string }).id,
+        };
+      }),
+    );
+    const devices = [];
+    for (const [index, project] of projects.entries()) {
+      const device = makeDeviceKeyPair();
+      const clientId = `cid_projects_phone_${index}`;
+      const label = `Phone ${index}`;
+      const token = await inviteExistingAccount(owner, "owner");
+      const initial = await connectInvitedDevice({
+        wsUrl,
+        serverId,
+        clientId,
+        token,
+        label,
+        device,
+      });
+      const accounts = await owner.rpc({ type: "access.accounts.list.request" });
+      const credential = (accounts.payload.accounts as AccessAccountEntry[])
+        .find((account) => account.id === "owner")
+        ?.credentials?.find((entry) => entry.label === label);
+      expect(credential).toBeDefined();
+      devices.push({ project, clientId, device, initial, credentialId: credential!.id });
+    }
+    const changeScope = (credentialId: string, projectIds: string[]) =>
+      owner.rpc({ type: "access.credential.projects.set.request", credentialId, projectIds });
+
+    const phones = [];
+    for (const { project, clientId, device, initial, credentialId } of devices) {
+      const changed = await changeScope(credentialId, [project.projectId]);
+      expect(changed).toMatchObject({
+        type: "access.credential.projects.set.response",
+        payload: { projectIds: [project.projectId] },
+      });
+      expect(await initial.waitForClose()).toMatchObject({ code: 1012 });
+      const reconnect = () => connectBrowserDevice({ wsUrl, serverId, clientId, device });
+      const phone = await reconnect();
+      phones.push({ phone, reconnect, credentialId });
+      expect(phone.serverInfo.permissions).toEqual(["workspace.read"]);
+      expect(phone.serverInfo.features).toMatchObject({
+        restrictedProjectAccess: true,
+        relayProtectedSecurity: true,
+        binaryChunkingV1: true,
+      });
+      const directory = await phone.rpc({ type: "project.list.request", sync: {} });
+      expect(directory.payload.projects).toMatchObject([{ projectId: project.projectId }]);
+      const workspaces = await phone.rpc({ type: "fetch_workspaces_request", sync: {} });
+      expect(workspaces.payload.entries).toMatchObject([{ id: project.id }]);
+      expect(workspaces.payload.pageInfo).toMatchObject({ totalCount: 1 });
+      expect(
+        (await phone.rpc({ type: "fetch_workspace_request", workspaceId: project.id })).payload
+          .workspace,
+      ).toMatchObject({ id: project.id });
+      const agents = await phone.rpc({ type: "fetch_agents_request", scope: "active", sync: {} });
+      expect(agents.payload.entries).toMatchObject([{ agent: { id: project.agentId } }]);
+      const timeline = await phone.rpc({
+        type: "fetch_agent_timeline_request",
+        agentId: project.agentId,
+        direction: "tail",
+        limit: 10,
+      });
+      expect(timeline.type).toBe("fetch_agent_timeline_response");
+      const other = projects.find((candidate) => candidate.id !== project.id)!;
+      const subscription = await phone.rpc({
+        type: "agent.timeline.set_subscription.request",
+        agentIds: [project.agentId, other.agentId],
+      });
+      expect(subscription.payload.agentIds).toEqual([project.agentId]);
+      expect(
+        await phone.rpc({ type: "fetch_agent_timeline_request", agentId: other.agentId }),
+      ).toMatchObject({ type: "rpc_error", payload: { code: "access_denied" } });
+      expect(
+        await phone.rpc({ type: "fetch_workspace_request", workspaceId: other.id }),
+      ).toMatchObject({ type: "rpc_error", payload: { code: "access_denied" } });
+      expect(await phone.rpc({ type: "open_project_request", cwd: daemon.workDir })).toMatchObject({
+        type: "rpc_error",
+        payload: { code: "access_denied" },
+      });
+    }
+
+    const first = phones[0]!;
+    expect((await changeScope(first.credentialId, [])).type).toBe(
+      "access.credential.projects.set.response",
+    );
+    expect(await first.phone.waitForClose()).toMatchObject({ code: 1012 });
+    const revoked = await first.reconnect();
+    expect((await revoked.rpc({ type: "project.list.request" })).payload.projects).toEqual([]);
+    expect((await owner.rpc({ type: "project.list.request" })).payload.projects).toHaveLength(2);
+    const stillAuthorized = await phones[1]!.phone.rpc({ type: "project.list.request" });
+    expect(stillAuthorized.payload.projects).toMatchObject([{ projectId: projects[1]!.projectId }]);
+    revoked.ws.close();
+    phones[1]!.phone.ws.close();
+    owner.ws.close();
+  });
+
   test("enforces open-mode challenge/proof without silent persistence, enrolls caller on protection, evicts unauthenticated sessions, and unifies HTTP/WS/MCP admission", async () => {
     const daemon = await bootDaemon({ mcpEnabled: true });
     const serverId = daemon.daemon.getServerId();

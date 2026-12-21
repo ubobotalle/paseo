@@ -22,7 +22,8 @@ import {
   YourAccountSection,
 } from "./accounts-sections";
 import type { InviteTargetAccount } from "./invite-form-model";
-import { buildDevicesScreenModel, type DevicesScreenModel } from "./model";
+import { buildDevicesScreenModel, type DeviceView, type DevicesScreenModel } from "./model";
+import { DeviceProjectsSheet } from "./device-projects-sheet";
 import { PairOrInviteModal } from "./pair-or-invite-modal";
 import { AccessControlSwitchRow, RelayUpgradeRow } from "./access-control-rows";
 import { AccessImpactSheet } from "./access-impact-sheet";
@@ -186,6 +187,13 @@ export function AccountsDevicesView({ data }: { data: DevicesData }) {
   const { editProfile, editProfileSheet } = useEditProfile(serverId, model);
   const accessControl = useAccessControl({ serverId, serverInfo, model, actions });
 
+  const [projectDevice, setProjectDevice] = useState<DeviceView | null>(null);
+  const closeProjects = useCallback(() => setProjectDevice(null), []);
+  const editProjects =
+    model?.mode === "owner_protected" && serverInfo?.features?.deviceProjectAccess
+      ? setProjectDevice
+      : undefined;
+
   if (!data.isOnline || model?.mode === "legacy") {
     return <LegacyDevicesView data={data} />;
   }
@@ -229,6 +237,7 @@ export function AccountsDevicesView({ data }: { data: DevicesData }) {
           nowMs={nowMs}
           actions={actions}
           onEditProfile={editProfile}
+          onEditProjects={editProjects}
         />
       ) : null}
       <SharedAccessSection
@@ -238,6 +247,7 @@ export function AccountsDevicesView({ data }: { data: DevicesData }) {
         nowMs={nowMs}
         actions={actions}
         onAddDeviceForAccount={setInviteFor}
+        onEditProjects={editProjects}
       />
       {model.otherConnections ? (
         <OtherConnectionsSection sessions={model.otherConnections} />
@@ -252,6 +262,14 @@ export function AccountsDevicesView({ data }: { data: DevicesData }) {
         targetAccount={inviteFor}
         onClose={handleCloseInvite}
       />
+      {projectDevice ? (
+        <DeviceProjectsSheet
+          key={projectDevice.credentialId}
+          serverId={serverId}
+          device={projectDevice}
+          onClose={closeProjects}
+        />
+      ) : null}
       {accessControl.sheets}
     </View>
   );

@@ -2283,6 +2283,11 @@ export const fr: TranslationResources = {
       addDevice: "Ajouter un appareil",
       inviteExpiresMinutes: "L'invitation expire dans {{count}} min",
       inviteExpiresHours: "L'invitation expire dans {{count}} h",
+      projectAccess: "Accès aux projets",
+      projectAccessAll: "Tous les projets selon les droits du compte",
+      projectAccessSelected: "Projets sélectionnés en lecture seule",
+      projectAccessHint:
+        "Sélectionnez les projets que cet appareil peut consulter. Une sélection vide bloque l’accès à tous les projets. Les notifications push de cet hôte sont suspendues tant qu’un appareil dispose d’un accès restreint.",
       inviteExpiresDays: "L'invitation expire dans {{count}} j",
       inviteeUnnamed: "Compte invité",
       loading: "Chargement de l'accès...",

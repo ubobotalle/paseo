@@ -245,6 +245,31 @@ export const AccessSessionEvictResponseSchema = z.object({
   }),
 });
 
+export const AccessCredentialProjectsGetRequestSchema = z.object({
+  type: z.literal("access.credential.projects.get.request"),
+  requestId: z.string(),
+  credentialId: z.string().min(1),
+});
+
+export const AccessCredentialProjectsSetRequestSchema =
+  AccessCredentialProjectsGetRequestSchema.extend({
+    type: z.literal("access.credential.projects.set.request"),
+    projectIds: z.array(z.string().min(1)).nullable(),
+  });
+
+export const AccessCredentialProjectsGetResponseSchema = z.object({
+  type: z.literal("access.credential.projects.get.response"),
+  payload: z.object({
+    requestId: z.string(),
+    projectIds: z.array(z.string()).nullable(),
+  }),
+});
+
+export const AccessCredentialProjectsSetResponseSchema =
+  AccessCredentialProjectsGetResponseSchema.extend({
+    type: z.literal("access.credential.projects.set.response"),
+  });
+
 export const AccessCredentialRevokeRequestSchema = z.object({
   type: z.literal("access.credential.revoke.request"),
   requestId: z.string(),
