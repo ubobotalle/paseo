@@ -52,7 +52,7 @@ an in-progress merge. Push with `git push -u origin HEAD` and open a draft again
 Record each customization here in its feature PR. Remove its row when upstream covers the
 same behavior and the fork-specific code has been removed.
 
-| Customization     | Files                                   | Check after upstream changes                                                                                         |
-| ----------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Upstream sync     | `.github/workflows/fork-sync.yml`       | Run a read-only preview. Confirm the destination is this fork, and review any changes to CI triggers or permissions. |
-| Maintenance guide | `docs/fork-maintenance.md`, `CLAUDE.md` | Keep the guide discoverable and align checks with the repository rules.                                              |
+| Customization     | Files                                                                  | Check after upstream changes                                                                                         |
+| ----------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Upstream sync     | `.github/workflows/fork-sync.yml`, `scripts/release-triggers.test.mjs` | Run a read-only preview. Confirm the destination is this fork, and review any changes to CI triggers or permissions. |
+| Maintenance guide | `docs/fork-maintenance.md`, `CLAUDE.md`                                | Keep the guide discoverable and align checks with the repository rules.                                              |

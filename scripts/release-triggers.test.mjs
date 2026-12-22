@@ -173,8 +173,47 @@ test("publishing or editing a Nightly prerelease deploys nothing", () => {
   }
 });
 
-test("only the Nightly workflow runs on a schedule, and it stays off until enabled", () => {
-  assert.deepEqual(startedWorkflows({ name: "schedule" }), [".github/workflows/nightly.yml"]);
+const FORK_SYNC = ".github/workflows/fork-sync.yml";
+
+test("only fork sync and Nightly run on a schedule", () => {
+  assert.deepEqual(startedWorkflows({ name: "schedule" }), [
+    FORK_SYNC,
+    ".github/workflows/nightly.yml",
+  ]);
+});
+
+test("fork sync checks only the fork's main and publishes clean updates once daily when enabled", () => {
+  const workflow = workflows.get(FORK_SYNC);
+  const daily = "23 0 * * *";
+  const checks = "23 6,12,18 * * *";
+  assert.deepEqual(triggersOf(workflow).schedule, [{ cron: daily }, { cron: checks }]);
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.equal(workflow.jobs.draft.needs, "check");
+  const github = {
+    repository: "ubobotalle/paseo",
+    ref: "refs/heads/main",
+    event: { schedule: daily },
+  };
+  assert.deepEqual(
+    runningJobs(FORK_SYNC, { github: { ...github, repository: "getpaseo/paseo" } }),
+    [],
+  );
+  assert.deepEqual(runningJobs(FORK_SYNC, { github: { ...github, ref: "refs/heads/topic" } }), []);
+  const needs = { check: { outputs: { revision: "abc123" } } };
+  const vars = { FORK_SYNC_DRAFT: "true" };
+  assert.deepEqual(runningJobs(FORK_SYNC, { github, needs }), ["check"]);
+  assert.deepEqual(runningJobs(FORK_SYNC, { github, needs, vars }), ["check", "draft"]);
+  assert.deepEqual(
+    runningJobs(FORK_SYNC, { github: { ...github, event: { schedule: checks } }, needs, vars }),
+    ["check"],
+  );
+  assert.deepEqual(
+    runningJobs(FORK_SYNC, { github, needs: { check: { outputs: { revision: "" } } }, vars }),
+    ["check"],
+  );
+});
+
+test("Nightly stays off until enabled", () => {
   assert.deepEqual(triggersOf(workflows.get(".github/workflows/nightly.yml")).schedule, [
     { cron: "0 22 * * *" },
   ]);
