@@ -1,0 +1,96 @@
+name: Check Paseo upstream
+
+on:
+  schedule:
+    - cron: "23 0 * * *"
+    - cron: "23 6,12,18 * * *"
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create or refresh the upstream draft PR if the merge is clean
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-sync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'ubobotalle/paseo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      revision: ${{ steps.preview.outputs.revision }}
+    steps:
+      - name: Compare main with getpaseo/paseo
+        id: preview
+        shell: bash
+        run: |
+          # Both repositories are public. Never check out or execute incoming code.
+          git init -q --bare history.git
+          cd history.git
+          git fetch -q --no-tags "https://github.com/$GITHUB_REPOSITORY.git" main:refs/heads/fork
+          git fetch -q --no-tags https://github.com/getpaseo/paseo.git main:refs/heads/upstream
+          base=$(git rev-parse fork)
+          revision=$(git rev-parse upstream)
+          count=$(git rev-list --count fork..upstream)
+          echo "[$count upstream commits](https://github.com/$GITHUB_REPOSITORY/compare/$base...$revision)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$count" == 0 ]]; then
+            exit 0
+          fi
+          git merge-base fork upstream >/dev/null
+          if git merge-tree --write-tree --name-only --no-messages fork upstream > preview; then
+            echo "Clean merge. Review the changes and CI before merging." >> "$GITHUB_STEP_SUMMARY"
+            echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [[ "$status" == 1 ]]; then
+              echo "Conflicts require a manual sync. See docs/fork-maintenance.md." >> "$GITHUB_STEP_SUMMARY"
+              tail -n +2 preview | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit "$status"
+          fi
+
+  draft:
+    needs: check
+    if: >-
+      needs.check.outputs.revision != '' &&
+      (inputs.draft || (github.event.schedule == '23 0 * * *' && vars.FORK_SYNC_DRAFT == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Fast-forward the sync branch and reuse its draft PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVISION: ${{ needs.check.outputs.revision }}
+        run: |
+          branch=codex/sync-upstream
+          pr=$(gh pr list --base main --head "$branch" --state open --json isDraft,url,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository == false) | if .isDraft then .url else "in-review" end')
+          if [[ "$pr" == in-review ]]; then
+            echo "Sync PR is in review. Leaving it unchanged." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          api="repos/$GH_REPO/git"
+          current=$(gh api "$api/matching-refs/heads/$branch" --jq ".[] | select(.ref == \"refs/heads/$branch\") | .object.sha")
+          if [[ -z "$current" ]]; then
+            gh api --silent -X POST "$api/refs" -f ref="refs/heads/$branch" -f sha="$REVISION"
+          elif [[ "$current" != "$REVISION" ]]; then
+            gh api --silent -X PATCH "$api/refs/heads/$branch" -f sha="$REVISION" -F force=false
+          fi
+          if [[ -z "$pr" ]]; then
+            pr=$(gh pr create --base main --head "$branch" --draft \
+              --title "chore: sync getpaseo/paseo into main" \
+              --body "Review the upstream changes and fork checklist in docs/fork-maintenance.md. Approve CI if prompted. Use Create a merge commit to preserve upstream history.")
+          fi
+          echo "Sync draft: $pr" >> "$GITHUB_STEP_SUMMARY"
