@@ -38,6 +38,10 @@ an in-progress merge. Push with `git push -u origin HEAD` and open a draft again
 
 ## Review a sync PR
 
+The daily sync pins the first fetched upstream commit for the entire run. If upstream
+advances, leave later commits for the next run. Stop if upstream rewrites history, the
+fork base or review head changes unexpectedly, or the merge conflicts.
+
 - Check incoming workflow and dependency changes before approving CI.
 - Verify each affected customization below and record evidence per [QA](qa.md).
 - Follow the [development checks](development.md) and wait for required CI checks.
@@ -55,4 +59,4 @@ same behavior and the fork-specific code has been removed.
 | Customization     | Files                                                                  | Check after upstream changes                                                                                         |
 | ----------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Upstream sync     | `.github/workflows/fork-sync.yml`, `scripts/release-triggers.test.mjs` | Run a read-only preview. Confirm the destination is this fork, and review any changes to CI triggers or permissions. |
-| Maintenance guide | `docs/fork-maintenance.md`, `CLAUDE.md`                                | Keep the guide discoverable and align checks with the repository rules.                                              |
+| Maintenance guide | `docs/fork-maintenance.md`                                             | Keep this guide separate. Verify that `CLAUDE.md` matches the merged upstream snapshot exactly.                      |
